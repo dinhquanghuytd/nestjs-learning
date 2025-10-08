@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NestJS Socket.IO Chat Test</title>
+    <script src="https://cdn.socket.io/4.7.0/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .chat-container {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            width: 500px;
+            height: 600px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .chat-header {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .chat-header h2 {
+            margin-bottom: 5px;
+        }
+
+        .status {
+            padding: 10px 20px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #dee2e6;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #dc3545;
+        }
+
+        .status-dot.connected {
+            background: #28a745;
+        }
+
+        .messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .message {
+            padding: 10px 15px;
+            border-radius: 10px;
+            max-width: 80%;
+            word-wrap: break-word;
+        }
+
+        .message.own {
+            background: #007bff;
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 3px;
+        }
+
+        .message.other {
+            background: #e9ecef;
+            color: #333;
+            align-self: flex-start;
+            border-bottom-left-radius: 3px;
+        }
+
+        .message.system {
+            background: #fff3cd;
+            color: #856404;
+            align-self: center;
+            font-style: italic;
+            font-size: 14px;
+        }
+
+        .message-info {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-bottom: 5px;
+        }
+
+        .typing-indicator {
+            font-style: italic;
+            color: #6c757d;
+            font-size: 14px;
+            padding: 5px 15px;
+        }
+
+        .input-container {
+            padding: 20px;
+            background: #f8f9fa;
+            border-top: 1px solid #dee2e6;
+            display: flex;
+            gap: 10px;
+        }
+
+        .input-container input {
+            flex: 1;
+            padding: 12px 15px;
+            border: 1px solid #ced4da;
+            border-radius: 25px;
+            outline: none;
+            font-size: 14px;
+        }
+
+        .input-container input:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 0 2px rgba(0,123,255,0.25);
+        }
+
+        .input-container button {
+            padding: 12px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+
+        .input-container button:hover {
+            background: #0056b3;
+        }
+
+        .input-container button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+
+        .controls {
+            padding: 10px 20px;
+            background: #f8f9fa;
+            border-top: 1px solid #dee2e6;
+            display: flex;
+            gap: 10px;
+        }
+
+        .controls button {
+            padding: 8px 15px;
+            border: 1px solid #ced4da;
+            background: white;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .controls button:hover {
+            background: #e9ecef;
+        }
+
+        .room-list {
+            display: flex;
+            gap: 5px;
+            font-size: 12px;
+        }
+
+        .room-btn {
+            padding: 5px 10px;
+            background: #e9ecef;
+            border: 1px solid #ced4da;
+            border-radius: 15px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .room-btn.active {
+            background: #007bff;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h2>🚀 NestJS Socket.IO Chat</h2>
+            <p>Real-time TypeScript Chat Demo</p>
+        </div>
+        
+        <div class="status">
+            <div class="status-indicator">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Disconnected</span>
+            </div>
+            <div id="userInfo">Guest User</div>
+        </div>
+
+        <div class="controls">
+            <div class="room-list">
+                <span>Rooms:</span>
+                <div class="room-btn active" onclick="switchRoom('general')">General</div>
+                <div class="room-btn" onclick="switchRoom('tech')">Tech</div>
+                <div class="room-btn" onclick="switchRoom('random')">Random</div>
+            </div>
+        </div>
+        
+        <div class="messages" id="messages">
+            <div class="message system">
+                <div>Welcome to NestJS Socket.IO Chat! 👋</div>
+                <div>Type a message and press Enter to start chatting.</div>
+            </div>
+        </div>
+        
+        <div class="typing-indicator" id="typingIndicator" style="display: none;"></div>
+        
+        <div class="input-container">
+            <input 
+                type="text" 
+                id="messageInput" 
+                placeholder="Type your message here..." 
+                disabled
+            >
+            <button id="sendButton" onclick="sendMessage()" disabled>Send</button>
+        </div>
+    </div>
+
+    <script>
+        // Socket.IO Client Setup
+        let socket = null;
+        let currentRoom = 'general';
+        let typingTimer = null;
+        let isTyping = false;
+        
+        // User configuration
+        const userId = 'user-' + Math.random().toString(36).substr(2, 9);
+        const username = 'User' + Math.floor(Math.random() * 1000);
+
+        // Initialize connection
+        function connect() {
+            socket = io('http://localhost:3000/chat', {
+                query: {
+                    userId: userId,
+                    username: username
+                }
+            });
+
+            setupSocketEvents();
+        }
+
+        function setupSocketEvents() {
+            // Connection events
+            socket.on('connect', () => {
+                updateStatus(true, 'Connected');
+                addSystemMessage('✅ Connected to chat server');
+                joinRoom(currentRoom);
+                
+                // Enable input
+                document.getElementById('messageInput').disabled = false;
+                document.getElementById('sendButton').disabled = false;
+            });
+
+            socket.on('disconnect', () => {
+                updateStatus(false, 'Disconnected');
+                addSystemMessage('❌ Disconnected from server');
+                
+                // Disable input
+                document.getElementById('messageInput').disabled = true;
+                document.getElementById('sendButton').disabled = true;
+            });
+
+            socket.on('connect_error', (error) => {
+                updateStatus(false, 'Connection Error');
+                addSystemMessage('❌ Connection failed: ' + error.message);
+            });
+
+            // Chat events
+            socket.on('message:new', (message) => {
+                addMessage(message, message.senderId === userId ? 'own' : 'other');
+            });
+
+            socket.on('user:joined', (data) => {
+                if (data.user.userId !== userId) {
+                    addSystemMessage(`👋 ${data.user.username} joined the room`);
+                }
+            });
+
+            socket.on('user:left', (data) => {
+                if (data.userId !== userId) {
+                    addSystemMessage(`👋 User left the room`);
+                }
+            });
+
+            // Typing events
+            socket.on('typing:user', (data) => {
+                if (data.userId !== userId) {
+                    showTyping(data.username);
+                }
+            });
+
+            socket.on('typing:stopped', (data) => {
+                if (data.userId !== userId) {
+                    hideTyping();
+                }
+            });
+
+            // Error handling
+            socket.on('error', (error) => {
+                addSystemMessage('❌ Error: ' + error.message);
+            });
+        }
+
+        function updateStatus(connected, text) {
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            const userInfo = document.getElementById('userInfo');
+
+            statusDot.className = 'status-dot' + (connected ? ' connected' : '');
+            statusText.textContent = text;
+            userInfo.textContent = connected ? `${username} (${userId.substr(0, 8)})` : 'Guest User';
+        }
+
+        function addMessage(message, type) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}`;
+
+            if (type !== 'own') {
+                const messageInfo = document.createElement('div');
+                messageInfo.className = 'message-info';
+                messageInfo.textContent = `${message.senderId} • ${new Date(message.timestamp).toLocaleTimeString()}`;
+                messageDiv.appendChild(messageInfo);
+            }
+
+            const messageContent = document.createElement('div');
+            messageContent.textContent = message.content;
+            messageDiv.appendChild(messageContent);
+
+            if (type === 'own') {
+                const messageInfo = document.createElement('div');
+                messageInfo.className = 'message-info';
+                messageInfo.textContent = new Date(message.timestamp).toLocaleTimeString();
+                messageDiv.appendChild(messageInfo);
+            }
+
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function addSystemMessage(text) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message system';
+            messageDiv.innerHTML = `<div>${text}</div>`;
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (message && socket && socket.connected) {
+                socket.emit('message:send', {
+                    content: message,
+                    roomId: currentRoom,
+                    type: 'text'
+                });
+                input.value = '';
+                
+                // Stop typing indicator
+                if (isTyping) {
+                    socket.emit('typing:stop', { roomId: currentRoom });
+                    isTyping = false;
+                }
+            }
+        }
+
+        function joinRoom(roomId) {
+            socket.emit('room:join', { roomId: roomId });
+            addSystemMessage(`📱 Joined room: ${roomId}`);
+        }
+
+        function switchRoom(roomId) {
+            if (currentRoom !== roomId && socket && socket.connected) {
+                // Leave current room
+                socket.emit('room:leave', { roomId: currentRoom });
+                
+                // Update UI
+                document.querySelectorAll('.room-btn').forEach(btn => {
+                    btn.classList.remove('active');
+                });
+                event.target.classList.add('active');
+                
+                // Join new room
+                currentRoom = roomId;
+                joinRoom(roomId);
+                
+                // Clear messages
+                document.getElementById('messages').innerHTML = '';
+                addSystemMessage(`🔄 Switched to room: ${roomId}`);
+            }
+        }
+
+        function showTyping(username) {
+            const typingDiv = document.getElementById('typingIndicator');
+            typingDiv.textContent = `${username} is typing...`;
+            typingDiv.style.display = 'block';
+        }
+
+        function hideTyping() {
+            const typingDiv = document.getElementById('typingIndicator');
+            typingDiv.style.display = 'none';
+        }
+
+        // Input event handlers
+        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            } else {
+                // Handle typing indicator
+                if (!isTyping && socket && socket.connected) {
+                    socket.emit('typing:start', { roomId: currentRoom });
+                    isTyping = true;
+                }
+                
+                // Reset typing timer
+                clearTimeout(typingTimer);
+                typingTimer = setTimeout(() => {
+                    if (isTyping && socket && socket.connected) {
+                        socket.emit('typing:stop', { roomId: currentRoom });
+                        isTyping = false;
+                    }
+                }, 1000);
+            }
+        });
+
+        // Auto-connect on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            connect();
+        });
+
+        // Reconnect button (hidden, can be shown on disconnect)
+        function reconnect() {
+            if (socket) {
+                socket.disconnect();
+            }
+            connect();
+        }
+    </script>
+</body>
+</html>
